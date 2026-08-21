@@ -52,7 +52,16 @@ echo '$ security find-identity -p codesigning (含未受信链证书):'
 security find-identity -p codesigning "$KEYCHAIN" || true
 # 不用 -v:CI runner 上常缺中间证书导致链不受信,-v 会把身份过滤掉
 IDENTITY="$(security find-identity -p codesigning "$KEYCHAIN" | grep 'Developer ID Application' | head -1 | sed -E 's/.*"(.*)".*/\1/' || true)"
-[ -n "$IDENTITY" ] || { echo "错误:keychain 中未找到 Developer ID Application 证书;请对照上方列表检查(若两次都为空,说明 p12 里只有私钥没有证书,需从钥匙串访问导出整张证书重新生成 secret)" >&2; exit 1; }
+[ -n "$IDENTITY" ] || {
+  if security find-identity -p codesigning "$KEYCHAIN" | grep -q 'Apple Distribution'; then
+    echo "错误:secret 里是 Apple Distribution 证书(App Store 上架用),不能公证;直发分发需要 Developer ID Application 证书,请重新导出并更新 APPLE_CERTIFICATE" >&2
+  elif security find-identity -p codesigning "$KEYCHAIN" | grep -q 'Developer ID Installer'; then
+    echo "错误:secret 里是 Developer ID Installer 证书(签 pkg 用),.app 签名需要 Developer ID Application 证书,请重新导出并更新 APPLE_CERTIFICATE" >&2
+  else
+    echo "错误:keychain 中未找到 Developer ID Application 证书;请对照上方列表检查(若两次都为空,说明 p12 里只有私钥没有证书,需从钥匙串访问导出整张证书重新生成 secret)" >&2
+  fi
+  exit 1
+}
 echo "签名身份:$IDENTITY"
 
 # --- 正式签名:hardened runtime + 安全时间戳,公证的硬性要求 ---
