@@ -1,0 +1,4 @@
+[target.x86_64-pc-windows-msvc]
+# 原生 Windows 构建时，ffmpeg-sys-next 在构建脚本主线程运行 bindgen。
+# 为主线程预留 16 MiB 栈。CI 不传 --target，让此参数也用于构建脚本。
+rustflags = ["-C", "link-arg=/STACK:16777216"]
