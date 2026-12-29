@@ -16,6 +16,7 @@ actions!(transform_video, [QuitApp]);
 
 pub struct MainWindow {
     pub state: Entity<AppState>,
+    pub(super) dialog_open: bool,
     pub bitrate_1080_input: Entity<InputState>,
     pub bitrate_720p_input: Entity<InputState>,
     pub bitrate_480p_input: Entity<InputState>,
@@ -27,6 +28,33 @@ pub struct MainWindow {
 }
 
 impl MainWindow {
+    // rfd 在创建 Future 时就可能打开面板。等点击回调释放 GPUI 的 App 借用后，
+    // 再在主线程调用它，避免 macOS 输入法通知重入同一个借用。
+    pub(super) fn show_dialog<F: Future + 'static>(
+        &mut self,
+        cx: &mut Context<Self>,
+        open: impl FnOnce() -> F + 'static,
+        apply: impl FnOnce(F::Output, &mut AppState, &mut Context<AppState>) + 'static,
+    ) {
+        if self.dialog_open || self.state.read(cx).busy() {
+            return;
+        }
+        self.dialog_open = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            if this.upgrade().is_none() {
+                return;
+            }
+            let result = open().await;
+            let _ = this.update(cx, |view, cx| {
+                view.dialog_open = false;
+                view.state.update(cx, |state, cx| apply(result, state, cx));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub fn new(window: &mut Window, cx: &mut App) -> Entity<Self> {
         // 两步式:先建子 entity 再建 view,避免 cx.new 嵌套借用冲突
         let state = cx.new(|_| AppState::default());
@@ -167,6 +195,7 @@ impl MainWindow {
             ];
             Self {
                 state,
+                dialog_open: false,
                 bitrate_1080_input,
                 bitrate_720p_input,
                 bitrate_480p_input,

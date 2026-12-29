@@ -56,7 +56,7 @@ pub fn render(
     cx: &mut Context<MainWindow>,
 ) -> impl IntoElement {
     let s = v.state.read(cx);
-    let busy = s.busy();
+    let busy = s.busy() || v.dialog_open;
     let input_text = s
         .input_path
         .as_ref()
@@ -114,17 +114,20 @@ pub fn render(
                         .label("选择…")
                         .compact()
                         .disabled(busy)
-                        .on_click(cx.listener(|v, _, _, cx| {
-                            if let Some(p) = rfd::FileDialog::new()
-                                .add_filter(
-                                    "视频文件",
-                                    &["mp4", "mov", "mkv", "avi", "m4v", "ts", "webm", "flv"],
-                                )
-                                .pick_file()
-                            {
-                                v.state.update(cx, |s, _| s.input_path = Some(p));
-                                cx.notify();
-                            }
+                        .on_click(cx.listener(|v, _, window, cx| {
+                            let dialog = rfd::AsyncFileDialog::new().set_parent(window).add_filter(
+                                "视频文件",
+                                &["mp4", "mov", "mkv", "avi", "m4v", "ts", "webm", "flv"],
+                            );
+                            v.show_dialog(
+                                cx,
+                                move || dialog.pick_file(),
+                                |file, s, _| {
+                                    if let Some(file) = file {
+                                        s.input_path = Some(file.path().to_owned());
+                                    }
+                                },
+                            );
                         })),
                 ))
                 .child(path_row(
@@ -135,11 +138,17 @@ pub fn render(
                         .label("选择…")
                         .compact()
                         .disabled(busy)
-                        .on_click(cx.listener(|v, _, _, cx| {
-                            if let Some(p) = rfd::FileDialog::new().pick_folder() {
-                                v.state.update(cx, |s, _| s.output_dir = Some(p));
-                                cx.notify();
-                            }
+                        .on_click(cx.listener(|v, _, window, cx| {
+                            let dialog = rfd::AsyncFileDialog::new().set_parent(window);
+                            v.show_dialog(
+                                cx,
+                                move || dialog.pick_folder(),
+                                |folder, s, _| {
+                                    if let Some(folder) = folder {
+                                        s.output_dir = Some(folder.path().to_owned());
+                                    }
+                                },
+                            );
                         })),
                 )),
         )

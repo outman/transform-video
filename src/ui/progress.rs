@@ -62,8 +62,9 @@ pub fn render(v: &MainWindow, cx: &mut Context<MainWindow>) -> impl IntoElement 
         Button::new("start")
             .primary()
             .label("开始转码")
-            .on_click(cx.listener(|v, _, _, cx| {
-                let cfg = v.state.update(cx, |s, _| s.build_config());
+            .disabled(v.dialog_open)
+            .on_click(cx.listener(|v, _, window, cx| {
+                let cfg = v.state.read(cx).build_config();
                 if let Err(msg) = cfg.validate() {
                     v.state.update(cx, |s, _| s.logs.push(msg));
                     cx.notify();
@@ -71,17 +72,26 @@ pub fn render(v: &MainWindow, cx: &mut Context<MainWindow>) -> impl IntoElement 
                 }
                 let target = cfg.output_root();
                 if target.exists() {
-                    let ok = rfd::MessageDialog::new()
+                    let dialog = rfd::AsyncMessageDialog::new()
+                        .set_parent(window)
                         .set_title("覆盖确认")
                         .set_description(format!(
                             "输出目录 {} 已存在,将删除后重建。是否继续?",
                             target.display()
                         ))
-                        .set_buttons(rfd::MessageButtons::YesNo)
-                        .show();
-                    if !matches!(ok, rfd::MessageDialogResult::Yes) {
-                        return;
-                    }
+                        .set_buttons(rfd::MessageButtons::YesNo);
+                    v.show_dialog(
+                        cx,
+                        move || dialog.show(),
+                        move |answer, s, cx| {
+                            if matches!(answer, rfd::MessageDialogResult::Yes)
+                                && s.build_config().output_root() == target
+                            {
+                                s.start(cx);
+                            }
+                        },
+                    );
+                    return;
                 }
                 v.state.update(cx, |s, cx| s.start(cx));
             }))
@@ -89,7 +99,7 @@ pub fn render(v: &MainWindow, cx: &mut Context<MainWindow>) -> impl IntoElement 
 
     let reset = Button::new("reset")
         .label("重置")
-        .disabled(busy)
+        .disabled(busy || v.dialog_open)
         .on_click(cx.listener(|v, _, _, cx| {
             v.state.update(cx, |s, cx| s.reset(cx));
         }));
